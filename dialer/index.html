@@ -32,6 +32,7 @@ header{padding:calc(18px + env(safe-area-inset-top)) 0 8px;display:flex;align-it
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;padding:7px 13px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);font-size:14px;white-space:nowrap}
+.nag{width:100%;text-align:left;padding:10px 12px;margin-bottom:10px;border-radius:12px;border:1.5px solid var(--amber);color:var(--ink);background:var(--card);font-size:14px}
 .chips.wrapc{flex-wrap:wrap;overflow:visible}
 .chip.new{border-style:dashed;color:var(--ink2)}
 .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
@@ -131,6 +132,7 @@ textarea.field{min-height:80px;resize:vertical}
     </button>
   </header>
   <div class="tally" id="tally"></div>
+  <button class="nag" id="backupNag" hidden>⚠ Back up your numbers — tap to save a copy to Drive / WhatsApp</button>
   <div class="chips" id="lists"></div>
   <div class="tabs" id="tabs"></div>
   <input class="search" id="q" type="search" placeholder="Search name, number or note">
@@ -165,7 +167,27 @@ function load(){
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.contacts) return d; } catch(e){}
   return { contacts: [], settings: { cc: '', msg: 'Hi {name}, ' } };
 }
-function save(){ localStorage.setItem(KEY, JSON.stringify(db)); render(); }
+function save(){
+  db.savedAt = Date.now();
+  const json = JSON.stringify(db);
+  try { localStorage.setItem(KEY, json); } catch(e){}
+  if (NATIVE) { clearTimeout(save.t); save.t = setTimeout(() => writeFileCopy(json), 400); }
+  render();
+}
+/* In the Android/iOS app, also keep a copy as a file in the app's own storage.
+   It's included in the phone's Google/iCloud backup, so numbers survive a phone reset or a new phone. */
+const DATA_FILE = 'ringbook-data.json';
+function writeFileCopy(json){
+  Capacitor.Plugins.Filesystem.writeFile({ path: DATA_FILE, data: json, directory: 'DATA', encoding: 'utf8' }).catch(() => {});
+}
+async function restoreFileCopy(){
+  try {
+    const r = await Capacitor.Plugins.Filesystem.readFile({ path: DATA_FILE, directory: 'DATA', encoding: 'utf8' });
+    const d = JSON.parse(r.data);
+    if (d && d.contacts && (d.savedAt || 0) > (db.savedAt || 0)) { Object.assign(db, d); save(); }
+    else if (db.contacts.length) writeFileCopy(JSON.stringify(db));
+  } catch (e) { if (db.contacts.length) writeFileCopy(JSON.stringify(db)); }
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
 const STATUS = {
@@ -264,6 +286,8 @@ function render(){
     <div><b>${all.filter(c=>c.status==='interested').length}</b>interested</div>
     <div><b>${all.length}</b>saved</div>`;
 
+  const lb = db.settings.lastBackup, needBackup = all.length >= 5 && (!lb || Date.now() - lb > 7*864e5);
+  $('#backupNag').hidden = !needBackup;
   const lists = allLists(), hasLoose = all.some(c => !c.list);
   if (ui.list !== 'all' && ui.list !== NONE && !lists.includes(ui.list)) ui.list = 'all';
   $('#lists').innerHTML = [['all','All'], ...lists.map(l=>[l,l]), ...(hasLoose?[[NONE,'No list']]:[])]
@@ -613,7 +637,7 @@ function openSettings(){
     <textarea class="field" id="sMsg">${esc(db.settings.msg)}</textarea>
     <p class="hint">{name} becomes the person's first name.</p>
     <button class="big dark" style="width:100%;margin-top:10px" id="sSave">Save</button>
-    <label class="l" style="margin-top:24px">Your data</label>
+    <label class="l" style="margin-top:24px">Your data · last backup: ${db.settings.lastBackup ? stamp(db.settings.lastBackup) : 'never'}</label>
     <p class="hint" style="margin-top:0">Stored only on this phone — not in contacts, not in any cloud. Export a backup now and then.</p>
     <div class="grid2"><button class="big light" id="exCsv">Export CSV</button><button class="big light" id="exJson">Full backup</button></div>
     <button class="big light" style="width:100%;margin-top:8px" id="imp">Restore / import file</button>
@@ -622,8 +646,8 @@ function openSettings(){
   el => {
     el.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => { db.settings.waApp = b.dataset.wa; save(); el.querySelectorAll('[data-wa]').forEach(x => x.classList.toggle('on', x === b)); });
     el.querySelector('#sSave').onclick = () => { db.settings.cc = el.querySelector('#sCc').value.trim(); db.settings.msg = el.querySelector('#sMsg').value; save(); closeSheet(); toast('Saved'); };
-    el.querySelector('#exCsv').onclick = exportCsv;
-    el.querySelector('#exJson').onclick = () => download('ringbook-backup.json', JSON.stringify(db), 'application/json');
+    el.querySelector('#exCsv').onclick = () => { db.settings.lastBackup = Date.now(); save(); exportCsv(); };
+    el.querySelector('#exJson').onclick = () => { db.settings.lastBackup = Date.now(); save(); download('ringbook-backup-' + new Date().toISOString().slice(0,10) + '.json', JSON.stringify(db), 'application/json'); };
     el.querySelector('#imp').onclick = () => $('#fileData').click();
     const dl = el.querySelector('#delList');
     if (dl) dl.onclick = () => { if (confirm('Delete all people in “'+ui.list+'”?')) { db.contacts = db.contacts.filter(c => c.list !== ui.list); db.lists = (db.lists||[]).filter(l => l !== ui.list); ui.list='all'; save(); closeSheet(); } };
@@ -682,6 +706,7 @@ $('#fileImg').onchange = e => { const f = e.target.files[0]; e.target.value=''; 
 $('#btnAdd').onclick = openAdd;
 $('#btnStart').onclick = startFocus;
 $('#btnSettings').onclick = openSettings;
+$('#backupNag').onclick = openSettings;
 $('#q').oninput = e => { ui.q = e.target.value; render(); };
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-list],[data-tab],[data-do],[data-detail],[data-open],[data-newlist]');
@@ -698,6 +723,7 @@ document.addEventListener('click', e => {
 // refresh "x min ago" labels and overdue reminders
 setInterval(render, 60000);
 render();
+if (NATIVE) restoreFileCopy();
 if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
