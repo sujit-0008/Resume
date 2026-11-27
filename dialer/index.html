@@ -33,6 +33,10 @@ header{padding:calc(18px + env(safe-area-inset-top)) 0 8px;display:flex;align-it
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;padding:7px 13px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);font-size:14px;white-space:nowrap}
 .nag{width:100%;text-align:left;padding:10px 12px;margin-bottom:10px;border-radius:12px;border:1.5px solid var(--amber);color:var(--ink);background:var(--card);font-size:14px}
+.listbar{display:flex;align-items:center;gap:14px;margin-top:10px;font-size:14px;color:var(--ink2)}
+.listbar b{color:var(--ink);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.listbar button{font-weight:700;font-size:14px;padding:6px 0}
+.listbar .del{color:var(--red)}
 .chips.wrapc{flex-wrap:wrap;overflow:visible}
 .chip.new{border-style:dashed;color:var(--ink2)}
 .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
@@ -134,6 +138,7 @@ textarea.field{min-height:80px;resize:vertical}
   <div class="tally" id="tally"></div>
   <button class="nag" id="backupNag" hidden>⚠ Back up your numbers — tap to save a copy to Drive / WhatsApp</button>
   <div class="chips" id="lists"></div>
+  <div class="listbar" id="listbar" hidden></div>
   <div class="tabs" id="tabs"></div>
   <input class="search" id="q" type="search" placeholder="Search name, number or note">
   <div id="rows"></div>
@@ -257,6 +262,34 @@ function wirePicker(el, id){
   });
   return () => inp.hidden ? box.dataset.val : inp.value.trim();
 }
+function openDeleteList(name){
+  const n = db.contacts.filter(c => c.list === name).length;
+  const drop = keep => {
+    db.contacts = keep ? db.contacts.map(c => c.list === name ? { ...c, list: '' } : c) : db.contacts.filter(c => c.list !== name);
+    db.lists = (db.lists||[]).filter(l => l !== name); ui.list = 'all'; save(); closeSheet(); toast('List deleted');
+  };
+  openSheet(`<h2>Delete “${esc(name)}”?</h2>
+    <div class="menu">
+      ${n ? `<button id="dlKeep"><span class="ic">↪</span><span><b>Delete list, keep the ${n} numbers</b><small>They move to “No list” with their history</small></span></button>` : ''}
+      <button id="dlAll" style="border-color:var(--red)"><span class="ic">🗑</span><span><b style="color:var(--red)">${n ? `Delete list and its ${n} numbers` : 'Delete empty list'}</b><small>${n ? 'Numbers and call history are erased. Cannot be undone.' : ''}</small></span></button>
+      <button id="dlNo"><span class="ic">✕</span><span><b>Cancel</b></span></button>
+    </div>`, el => {
+    const k = el.querySelector('#dlKeep'); if (k) k.onclick = () => drop(true);
+    el.querySelector('#dlAll').onclick = () => drop(false);
+    el.querySelector('#dlNo').onclick = closeSheet;
+  });
+}
+function openRenameList(name){
+  openSheet(`<h2>Rename list</h2><input class="field" id="rn" value="${esc(name)}">
+    <button class="big dark" style="width:100%;margin-top:12px" id="rnGo">Save</button>`, el => {
+    el.querySelector('#rn').focus();
+    el.querySelector('#rnGo').onclick = () => {
+      const v = el.querySelector('#rn').value.trim(); if (!v || v === name) return closeSheet();
+      db.contacts.forEach(c => { if (c.list === name) c.list = v; });
+      db.lists = [...new Set((db.lists||[]).map(l => l === name ? v : l))]; ui.list = v; save(); closeSheet(); toast('Renamed');
+    };
+  });
+}
 function openNewList(){
   openSheet(`<h2>New list</h2><input class="field" id="nl" placeholder="e.g. Contacts A, Expo leads">
     <button class="big dark" style="width:100%;margin-top:12px" id="nlGo">Create</button>`, el => {
@@ -295,6 +328,10 @@ function render(){
     + `<button class="chip new" data-newlist="1">+ New list</button>`;
 
   const scoped = all.filter(inList);
+  const real = ui.list !== 'all' && ui.list !== NONE;
+  $('#listbar').hidden = !real;
+  if (real) $('#listbar').innerHTML = `<b>${esc(ui.list)} · ${scoped.length} ${scoped.length===1?'person':'people'}</b>
+    <button data-listact="rename">Rename</button><button class="del" data-listact="delete">Delete list</button>`;
   const count = k => k==='all' ? scoped.length : scoped.filter(c => bucket(c)===k).length;
   $('#tabs').innerHTML = [['todo','To call'],['follow','Follow up'],['done','Done'],['all','All']]
     .map(([k,t]) => `<button class="tab ${ui.tab===k?'on':''}" data-tab="${k}">${t} <small>${count(k)}</small></button>`).join('');
@@ -709,9 +746,10 @@ $('#btnSettings').onclick = openSettings;
 $('#backupNag').onclick = openSettings;
 $('#q').oninput = e => { ui.q = e.target.value; render(); };
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-list],[data-tab],[data-do],[data-detail],[data-open],[data-newlist]');
+  const t = e.target.closest('[data-list],[data-tab],[data-do],[data-detail],[data-open],[data-newlist],[data-listact]');
   if (!t || t.closest('#sheet') || t.closest('#focus')) return;
-  if (t.dataset.newlist) openNewList();
+  if (t.dataset.listact) t.dataset.listact === 'delete' ? openDeleteList(ui.list) : openRenameList(ui.list);
+  else if (t.dataset.newlist) openNewList();
   else if (t.dataset.list) { ui.list = t.dataset.list; render(); }
   else if (t.dataset.tab) { ui.tab = t.dataset.tab; render(); }
   else if (t.dataset.open) openAdd();
