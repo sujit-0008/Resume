@@ -337,8 +337,12 @@ function doAction(c, kind){
     location.href = `sms:${digits(c.phone)}${/iPhone|iPad/.test(navigator.userAgent)?'&':'?'}body=${body}`;
   } else if (kind === 'wa') {
     c.log.push({ t: Date.now(), type: 'wa' }); save();
-    const url = `https://wa.me/${intl(c.phone)}?text=${encodeURIComponent(fillMsg(c))}`;
-    NATIVE ? (location.href = url) : window.open(url, '_blank');
+    const n = intl(c.phone), t = encodeURIComponent(fillMsg(c));
+    let url = `https://wa.me/${n}?text=${t}`;
+    // WhatsApp Business can only be picked directly on Android; elsewhere wa.me opens whichever WhatsApp is installed.
+    if ((db.settings.waApp || 'business') === 'business' && /Android/i.test(navigator.userAgent))
+      url = `intent://send?phone=${n}&text=${t}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+    (NATIVE || url.startsWith('intent:')) ? (location.href = url) : window.open(url, '_blank');
   }
 }
 // When they come back from the phone app, ask how it went.
@@ -600,6 +604,8 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- settings / backup ---------- */
 function openSettings(){
   openSheet(`<h2>Settings</h2>
+    <label class="l">Open chats in</label>
+    <div class="chips wrapc" id="sWa">${[['business','WhatsApp Business'],['normal','WhatsApp']].map(([v,t])=>`<button type="button" class="chip ${(db.settings.waApp||'business')===v?'on':''}" data-wa="${v}">${t}</button>`).join('')}</div>
     <label class="l">Your country code (for WhatsApp)</label>
     <input class="field" id="sCc" placeholder="+91" value="${esc(db.settings.cc)}" inputmode="tel">
     <p class="hint">Numbers written without a + get this added when opening WhatsApp.</p>
@@ -614,6 +620,7 @@ function openSettings(){
     ${ui.list!=='all'&&ui.list!==NONE?`<button class="linkbtn" id="delList" style="display:block;margin-top:18px">Delete list “${esc(ui.list)}”</button>`:''}
     <button class="linkbtn" id="wipe" style="display:block">Erase everything</button>`,
   el => {
+    el.querySelectorAll('[data-wa]').forEach(b => b.onclick = () => { db.settings.waApp = b.dataset.wa; save(); el.querySelectorAll('[data-wa]').forEach(x => x.classList.toggle('on', x === b)); });
     el.querySelector('#sSave').onclick = () => { db.settings.cc = el.querySelector('#sCc').value.trim(); db.settings.msg = el.querySelector('#sMsg').value; save(); closeSheet(); toast('Saved'); };
     el.querySelector('#exCsv').onclick = exportCsv;
     el.querySelector('#exJson').onclick = () => download('ringbook-backup.json', JSON.stringify(db), 'application/json');
