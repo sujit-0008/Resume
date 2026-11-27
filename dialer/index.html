@@ -11,7 +11,7 @@
 <style>
 :root{
   --paper:#f4efe6; --card:#fffdf8; --ink:#1d1b17; --ink2:#5d574c; --line:#e2dacb;
-  --red:#e8552d; --green:#2f7d4f; --amber:#c98a12; --blue:#2c5d8a; --grey:#8b8476;
+  --red:#e8552d; --green:#2f7d4f; --amber:#c98a12; --blue:#2c5d8a; --grey:#8b8476; --wa:#1f9d55;
   --mono:ui-monospace,"SF Mono","Roboto Mono",Menlo,monospace;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -54,6 +54,9 @@ header{padding:calc(18px + env(safe-area-inset-top)) 0 8px;display:flex;align-it
 .inbound{color:var(--green);font-weight:700}
 .acts{display:flex;gap:6px}
 .act{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);background:var(--card)}
+.wa{height:44px;padding:0 12px;border-radius:22px;display:flex;align-items:center;gap:5px;font-size:13px;font-weight:700;background:var(--wa);color:#fff;white-space:nowrap}
+.wa svg{width:16px;height:16px}
+.wa.sent{background:var(--card);color:var(--green);border:1.5px solid var(--green)}
 .act.call{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .act svg{width:20px;height:20px}
 .empty{text-align:center;padding:50px 20px;color:var(--ink2)}
@@ -292,7 +295,7 @@ function render(){
   if (!shown.length) { $('#rows').innerHTML = `<div class="empty">Nothing here${q?' for “'+esc(ui.q)+'”':''}.</div>`; return; }
 
   $('#rows').innerHTML = shown.map(c => {
-    const lo = lastOut(c), inb = c.log.filter(l=>l.type==='in').at(-1);
+    const lo = lastOut(c), inb = c.log.filter(l=>l.type==='in').at(-1), waSent = c.log.filter(l=>l.type==='wa').at(-1);
     const due = c.followUp ? (c.followUp < Date.now() ? `<span class="overdue">due ${ago(c.followUp)==='just now'?'now':ago(c.followUp)}</span>` : `<span>⏰ ${stamp(c.followUp)}</span>`) : '';
     const tries = c.log.filter(l=>l.type==='call').length;
     return `<div class="row" data-id="${c.id}">
@@ -304,7 +307,8 @@ function render(){
           ${inb ? `<span class="inbound">↙ called back ${ago(inb.t)}</span>` : ''} ${due}</div>
       </div>
       <div class="acts">
-        <button class="act" data-do="wa" aria-label="WhatsApp">${ICON.wa}</button>
+        ${waSent ? `<button class="wa sent" data-do="wa" aria-label="Sent on WhatsApp ${ago(waSent.t)}, tap to open again">✓ Sent</button>`
+                 : `<button class="wa" data-do="wa" aria-label="Send on WhatsApp">${ICON.wa} Send</button>`}
         <button class="act" data-do="sms" aria-label="Text">${ICON.sms}</button>
         <button class="act call" data-do="call" aria-label="Call">${ICON.call}</button>
       </div></div>`;
